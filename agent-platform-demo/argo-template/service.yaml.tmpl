@@ -1,0 +1,25 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: "{{SERVICE_NAME}}-active"
+  namespace: "{{NAMESPACE}}"
+spec:
+  type: ClusterIP
+  selector:
+    app: "{{SERVICE_NAME}}"
+  ports:
+    - port: 8080
+      targetPort: 8080
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: "{{SERVICE_NAME}}-preview"
+  namespace: "{{NAMESPACE}}"
+spec:
+  type: ClusterIP
+  selector:
+    app: "{{SERVICE_NAME}}"
+  ports:
+    - port: 8080
+      targetPort: 8080
