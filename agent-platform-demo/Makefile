@@ -6,7 +6,7 @@ LOCALSTACK_URL ?= http://localhost:4566
 K3D_CLUSTER    ?= platform-demo
 ARGOCD_NS      ?= argocd
 
-.PHONY: bootstrap demo teardown clean template-check
+.PHONY: bootstrap demo teardown clean template-check approve-agents
 
 template-check:
 	pnpm --prefix $(PAPERCLIP_DIR) paperclipai company import $(CURDIR)/paperclip-template --dry-run
@@ -48,7 +48,22 @@ bootstrap:
 	  | jq -r '[.[] | select(.name=="Platform Demo")] | last.id' \
 	  > .paperclip-company-id
 	@echo "==> Captured company id: $$(cat .paperclip-company-id)"
+	@$(MAKE) approve-agents
 	@echo "==> Ready. Run: make demo NAME=<service-name>"
+
+# Activate all pending-approval agents by creating + approving a hire approval per agent.
+approve-agents:
+	@CID=$$(cat .paperclip-company-id); \
+	  curl -sf "$(PAPERCLIP_URL)/api/companies/$$CID/agents" \
+	  | jq -r '.[] | select(.status=="pending_approval") | "\(.id) \(.name)"' \
+	  | while read aid name; do \
+	      body=$$(jq -n --arg aid "$$aid" --arg n "$$name" '{type:"hire_agent", payload:{agentId:$$aid, name:$$n}}'); \
+	      appr=$$(curl -sf -X POST "$(PAPERCLIP_URL)/api/companies/$$CID/approvals" -H 'Content-Type: application/json' -d "$$body" | jq -r '.id // empty'); \
+	      if [ -n "$$appr" ]; then \
+	        curl -sf -X POST "$(PAPERCLIP_URL)/api/approvals/$$appr/approve" -H 'Content-Type: application/json' -d '{}' >/dev/null; \
+	        echo "approved: $$name"; \
+	      fi; \
+	    done
 
 demo:
 	@test -n "$(NAME)" || (echo "NAME=<service-name> is required" && exit 1)

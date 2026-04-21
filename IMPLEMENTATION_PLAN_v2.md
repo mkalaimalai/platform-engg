@@ -1,24 +1,38 @@
-# Parallel Multi-Agent Platform Demo — v2
+# AI-Native SDLC: Automating the Platform Engineering Outer Loop
 ## Implementation Plan for Claude Code
 
-> **This supersedes v1.** The Paperclip configuration now conforms to the **Agent Companies v1 spec** (`agentcompanies/v1`), which means the company definition becomes a portable, importable folder tree rather than an inline YAML file. Everything else (microservice, EaC, Harness pipeline, Backstage plugin, AWS target, adapters, validation matrix) is unchanged.
->
-> **Changed in v2:** Section 2 (repo layout), Phase 0 (scaffold), Phase 1 (skills now under `paperclip-template/skills/`), Phase 2 (agents now under `paperclip-template/agents/` as AGENTS.md), Phase 3 (Paperclip config becomes COMPANY.md + README), Phase 6 (Makefile bootstrap uses Paperclip CLI), Section 8 (validation counts updated), plus a new Section 12 on template versioning and distribution.
->
-> **Reviewed corrections (v2.1):** Docker image replaced with local `pnpm dev` bootstrap; `npx companies.sh` replaced with `pnpm paperclipai company import`; CLI flags corrected (`--dryRun`, `--yes`); `kind:` field added to all agent/skill frontmatter; CEO fan-out ownership clarified; Phases 4 & 5 written from scratch; `requirements.txt` added; macOS `watch` workaround noted.
->
-> **LocalStack update (v2.2):** All AWS services (ECR, ECS, ELB, CloudWatch) now run locally via LocalStack on port 4566. No real AWS account or credentials needed. Terraform pointed at LocalStack endpoint. `aws-cli` skill scripts use `AWS_ENDPOINT_URL`. ECS container runtime replaced with k3d (local Kubernetes in Docker) since LocalStack ECS doesn't execute containers. Harness replaced with Argo CD + Argo Rollouts (blue-green) running in k3d. `harness-cli` skill replaced with `argocd-cli` skill. `harness-pipeline-author` agent replaced with `argocd-deployer` agent.
->
-> **Audience for this doc:** Claude Code. Read top to bottom and execute.
+> **Audience:** Claude Code. Read top to bottom and execute.
 >
 > **Time budget:** ~4–6 hours of Claude Code work end to end on a single repo.
+
+---
+
+## Vision
+
+Traditional platform engineering relies on developers triggering **Backstage Software Templates** manually — fill out a form, a scaffolder runs, pipelines kick off. The human is the glue between every step.
+
+This plan replaces that model with an **AI-Native SDLC outer loop**: AI agents powered by Claude Code skills autonomously drive every platform engineering concern — scaffolding the app, provisioning infra, building and pushing images, deploying blue-green, wiring observability, injecting resilience patterns, and running conformance checks. The developer issues one intent (`make demo NAME=hello-gpb`) and the agents handle the rest.
+
+**Backstage is intentionally kept — but only as the visibility layer.** Its plugin ecosystem gives a unified portal for ArgoCD status, Kubernetes health, GitHub repo info, and agent activity without building those integrations from scratch. The Backstage Scaffolder is **bypassed entirely**: the CEO agent replaces it as the orchestration trigger. AI skills write the `catalog-info.yaml` and register it; no human fills out a Backstage form.
+
+### SDLC phase → agent mapping
+
+| SDLC Phase | Agent | What replaces manual work |
+|---|---|---|
+| **Create app** | App Scaffolder | Renders microservice from template, pushes to GitHub |
+| **Provision infra** | EaC Provisioner | Runs Terraform against LocalStack (ECR, CloudWatch, k8s namespace) |
+| **Build & push** | App Scaffolder + docker-cli skill | Multi-stage Docker build, ECR push |
+| **Deploy** | Argo CD Deployer | Blue-green Rollout via Argo CD + Argo Rollouts |
+| **Monitor** | Observability Wirer | Generates OTel collector config wired to Prometheus + Loki + CloudWatch |
+| **Maintain** | Resilience Injector + Conformance Auditor | Injects circuit-breaker/retry patterns; validates compliance post-deploy |
+| **Catalog** | Backstage Registrar | Writes and registers `catalog-info.yaml` — no Backstage Scaffolder used |
 
 ---
 
 ## 0. Read this first (constraints + ground rules)
 
 - **MCP is disabled.** Every integration is a bash or Python script wrapped inside a Skill. Do not propose MCP servers.
-- **Backstage is view-only in this demo.** It registers the new entity and renders the Paperclip activity. The scaffolding *trigger* is a single CLI call (`make demo`) for simplicity.
+- **Backstage is the visibility layer only.** It holds the catalog, renders ArgoCD/k8s/GitHub plugin data, and shows the Agent Activity tab. It does NOT execute any scaffolding — the Backstage Scaffolder is intentionally bypassed. AI skills create catalog entries; Backstage just displays them.
 - **Parallel-by-default.** The CEO agent fans out to all worker agents simultaneously via Paperclip tickets. Conformance Auditor is the only join point.
 - **Portable template.** The Paperclip company definition lives in `paperclip-template/` and conforms to `agentcompanies/v1`. It can be imported into any Paperclip instance (local, prod, or a teammate's laptop) with one `pnpm paperclipai company import` command.
 - **No secrets in the template.** Only env-var references. Secrets come from `.env` at import time; the spec's export flow scrubs them automatically.
@@ -32,21 +46,21 @@
 
 ## 1. Final deliverable — what "done" looks like
 
-After Claude Code finishes the build, a developer runs:
+A developer issues a single intent. AI agents handle every platform engineering step autonomously:
 
 ```bash
 make bootstrap          # one-time: starts paperclip + backstage, imports template
 make demo NAME=hello-gpb
 ```
 
-Then within ~10 minutes:
+Then within ~10 minutes — **no Backstage form, no manual pipeline trigger, no infrastructure click-ops**:
 
-1. Paperclip CEO agent receives the goal, fans out **6 parallel tickets**.
-2. The 6 worker agents execute concurrently.
+1. Paperclip CEO agent receives the goal, fans out **6 parallel tickets** (replacing the Backstage Scaffolder trigger).
+2. The 6 worker agents execute concurrently across the full outer loop: app creation, infra provisioning, deployment, observability, resilience, catalog registration.
 3. Conformance Auditor waits for all 6 to close, runs validation, posts verdict.
 4. LocalStack has ECR repo + CloudWatch log group; k3d has VPC namespace + deployment.
 5. Argo CD application exists with blue-green Rollout strategy via Argo Rollouts.
-6. Service registered in Backstage catalog; "Agent Activity" tab shows full ticket history.
+6. Service registered in Backstage catalog (written by AI, not a human form); "Agent Activity" tab shows full ticket history via the Backstage plugin.
 7. `curl http://localhost:8080/health` returns `200 OK` (routed through k3d ingress).
 
 `make teardown` removes everything cleanly.
@@ -59,7 +73,7 @@ Then within ~10 minutes:
 gpb-agent-platform-demo/
 ├── README.md
 ├── Makefile                              # bootstrap, demo, teardown
-├── docker-compose.yml                    # paperclip + postgres + backstage
+├── docker-compose.yml                    # localstack + registry + prometheus + grafana + backstage
 ├── .env.example
 ├── .gitignore
 │
@@ -86,9 +100,6 @@ gpb-agent-platform-demo/
 │       ├── terraform-cli/
 │       │   ├── SKILL.md
 │       │   └── scripts/{plan_with_policy.sh, apply_gated.sh}
-│       ├── aws-cli/
-│       │   ├── SKILL.md
-│       │   └── scripts/{ecr_ensure.sh, ecs_describe.sh}
 │       ├── docker-cli/
 │       │   ├── SKILL.md
 │       │   └── scripts/build_and_push.sh
@@ -135,9 +146,9 @@ gpb-agent-platform-demo/
 │   └── src/components/AgentActivityCard.tsx
 │
 ├── adapters/
-│   ├── ceo_fanout.py                     # `make demo` calls this — creates 6 parallel tickets
+│   ├── ceo_fanout.sh                     # `make demo` calls this — creates parent ticket via curl+jq
 │   ├── paperclip_to_claude_code.sh       # heartbeat → claude code session
-│   └── ticket_join.py                    # Conformance Auditor waits on siblings
+│   └── ticket_join.sh                    # Conformance Auditor waits on siblings via curl+jq
 │
 ├── demo-output/                          # generated by `make demo` — gitignored
 │   └── <service-name>/
@@ -147,29 +158,15 @@ gpb-agent-platform-demo/
     └── smoke/test_health_endpoint.sh
 ```
 
-**Key v2 change:** no more top-level `claude-agents/` or `shared-skills/` directories. Paperclip's `claude_local` adapter handles `~/.claude/skills/` symlinking at runtime based on each agent's declared skill access.
+**Note:** Paperclip's `claude_local` adapter handles `~/.claude/skills/` symlinking at runtime based on each agent's declared skill access — no top-level `claude-agents/` or `shared-skills/` directories needed.
 
 ---
 
-## 3. The microservice (unchanged from v1)
-
-Spring Boot 3 + Java 21, `/health` endpoint, multi-stage Dockerfile, Prometheus via Actuator. See Phase 4.
-
-## 4. The local infrastructure target
-
-ECR repo + CloudWatch log group provisioned in **LocalStack** via OpenTofu. Container runtime is **k3d** (local Kubernetes in Docker). OpenTofu uses the Kubernetes provider to create a namespace, `Rollout` resource (Argo Rollouts), and `Service`. ingress-nginx routes `localhost:8080` → pods. Zero cloud cost; `make teardown` destroys all. See Phase 4.
-
-## 5. The Argo CD pipeline (replaces Harness)
-
-Argo CD deployed into k3d. **Argo Rollouts** handles blue-green strategy (stable/canary `ReplicaSet` swap). Prometheus + Grafana in docker-compose simulate the Verify/analysis step (AnalysisTemplate queries Prometheus for error rate). Replaces Harness entirely. See Phase 4.
-
----
-
-## 6. Build sequence — phase by phase
+## 3. Build sequence — phase by phase
 
 ### Phase 0 — Repo skeleton (10 min)
 
-**Goal:** Empty repo with the directory tree from section 2, `.gitignore`, `README.md` stub, `Makefile` with placeholder targets, `docker-compose.yml` for Paperclip + Postgres + Backstage, and the `paperclip-template/` scaffolding files.
+**Goal:** Empty repo with the directory tree from section 2, `.gitignore`, `README.md` stub, `Makefile` with placeholder targets, `docker-compose.yml`, `.env.example`, and the `paperclip-template/` scaffolding files.
 
 **Prompt for Claude Code:**
 > Create the directory structure listed in section 2. Initialize a git repo. Add a `.gitignore` excluding `demo-output/`, `.env`, `*.tfstate*`, `node_modules/`, `target/`, `.terraform/`. Write a `README.md` explaining the project and telling the user to run `make bootstrap` then `make demo NAME=hello-gpb`.
@@ -248,67 +245,78 @@ operations:
 
 Within Phase 1, the 9 skills are independent — spawn parallel sub-tasks.
 
+**CLI-first rule:** All skill scripts are shell scripts (`*.sh`) that invoke CLI tools directly — `argocd`, `kubectl`, `aws`, `gh`, `docker`, `tofu`, `backstage-cli`, `mvn`. No Python wrappers for CLI calls. Python is only permitted where no CLI exists and structured data manipulation is unavoidable (see 1.6, 1.7). Every script must accept `--help`, be idempotent, and emit structured JSON to stdout via `jq -n`.
+
 #### 1.1 — `paperclip-template/skills/backstage-cli/`
 
 **Prompt:**
-> Create `SKILL.md` (spec-compliant frontmatter with `schema: agentcompanies/v1`, slug `backstage-cli`, key `backstage-cli`, env inputs `BACKSTAGE_URL` and `BACKSTAGE_TOKEN`, operations `register` and `validate`) plus scripts. `scripts/catalog_register.py` POSTs a catalog-info.yaml URL to `${BACKSTAGE_URL}/api/catalog/locations` — idempotent: check existing locations first. `scripts/entity_validate.py` runs `backstage-cli config:check` against an entity file. Output structured JSON logs: `{"ts":..., "skill":"backstage-cli", "op":..., "target":..., "result":...}`. Cross-skill rule: never trigger Harness pipelines; never run Terraform.
+> Create `SKILL.md` (spec-compliant frontmatter, slug `backstage-cli`, env inputs `BACKSTAGE_URL` and `BACKSTAGE_TOKEN`, operations `register` and `validate`) plus two shell scripts.
+> `scripts/catalog_register.sh` — uses `curl` to POST `{"target": "<catalog-info-yaml-url>"}` to `${BACKSTAGE_URL}/api/catalog/locations` with `Authorization: Bearer ${BACKSTAGE_TOKEN}`. Idempotent: first `curl` GET existing locations and skip if already registered. Emits `{"ts":...,"skill":"backstage-cli","op":"register","target":...,"result":...}` via `jq -n`.
+> `scripts/entity_validate.sh` — runs `backstage-cli config:check --config <entity-file>` (the official `@backstage/cli` npm tool, invoked via `npx backstage-cli`). Exits 0 on valid, 1 on error. Emits JSON result.
+> Cross-skill rule: never trigger Argo CD deployments; never run Terraform.
 
 #### 1.2 — `paperclip-template/skills/argocd-cli/`
 
 **Prompt:**
-> Create `SKILL.md` (spec frontmatter, `kind: skill`, slug `argocd-cli`, env inputs `ARGOCD_URL`, `ARGOCD_USERNAME`, `ARGOCD_PASSWORD`, operations `app_create`, `rollout_status`, `analysis_template_ensure`) plus 3 scripts.
-> `scripts/app_create.py` — idempotent: checks `argocd app get <name>`, creates via `argocd app create` if missing. Accepts `--name`, `--repo`, `--path`, `--dest-namespace`. Outputs app name + sync status as JSON.
-> `scripts/rollout_status.py` — polls `kubectl argo rollouts get rollout <name> -n <ns>` every 10s up to `--timeout` seconds. Returns JSON `{"phase": "...", "ready": true|false}`.
-> `scripts/analysis_template_ensure.py` — applies `argo-template/analysis-template.yaml` via `kubectl apply`; idempotent. Verifies the AnalysisTemplate exists in the target namespace.
+> Create `SKILL.md` (spec frontmatter, slug `argocd-cli`, env inputs `ARGOCD_URL`, `ARGOCD_USERNAME`, `ARGOCD_PASSWORD`, operations `app_create`, `rollout_status`, `analysis_template_ensure`) plus 3 shell scripts. All scripts log in via `argocd login ${ARGOCD_URL} --username ${ARGOCD_USERNAME} --password ${ARGOCD_PASSWORD} --insecure` at the top (idempotent).
+> `scripts/app_create.sh` — idempotent: `argocd app get "$NAME" 2>/dev/null` to check existence; creates via `argocd app create` with `--repo`, `--path`, `--dest-namespace` flags if missing. Emits app name + sync status as JSON via `argocd app get "$NAME" -o json | jq`.
+> `scripts/rollout_status.sh` — polls `kubectl argo rollouts get rollout "$NAME" -n "$NS" -o json` every 10s up to `$TIMEOUT` seconds. Emits `{"phase":"...","ready":true|false}` when terminal or on timeout.
+> `scripts/analysis_template_ensure.sh` — `kubectl apply -f argo-template/analysis-template.yaml -n "$NS"`; verifies with `kubectl get analysistemplate success-rate -n "$NS"`. Idempotent.
 > Cross-skill rule: never run Terraform; never push images to registry.
 
 #### 1.3 — `paperclip-template/skills/terraform-cli/`
 
 **Prompt:**
-> Create `SKILL.md` (spec frontmatter, slug `terraform-cli`, env inputs `AWS_REGION` and `PAPERCLIP_TICKET_ID` and `PAPERCLIP_APPROVAL_TOKEN`, operations `plan`, `apply`). `scripts/plan_with_policy.sh` runs `terraform init && terraform plan -out=tf.plan`, then `infracost breakdown` if available, writes JSON summary. `scripts/apply_gated.sh` reads `PAPERCLIP_TICKET_ID` and `PAPERCLIP_APPROVAL_TOKEN`; if env=prod and approval token is missing, **refuse and exit 1** with a clear message. Otherwise run `terraform apply -auto-approve tf.plan`. Cross-skill rule: never call AWS CLI directly; use Terraform data sources.
+> Create `SKILL.md` (spec frontmatter, slug `terraform-cli`, env inputs `AWS_REGION`, `PAPERCLIP_TICKET_ID`, `PAPERCLIP_APPROVAL_TOKEN`, operations `plan`, `apply`). All scripts invoke `tofu` (OpenTofu CLI).
+> `scripts/plan_with_policy.sh` — runs `tofu init -input=false && tofu plan -out=tf.plan -input=false`. If `infracost` is on PATH, runs `infracost breakdown --path tf.plan --format json` and appends cost summary. Emits JSON summary via `jq -n`.
+> `scripts/apply_gated.sh` — reads `$PAPERCLIP_TICKET_ID` and `$PAPERCLIP_APPROVAL_TOKEN`. If `$TF_ENV=prod` and `$PAPERCLIP_APPROVAL_TOKEN` is unset, prints error JSON and exits 1. Otherwise runs `tofu apply -auto-approve tf.plan`. Emits apply result JSON.
+> Cross-skill rule: never call `aws` CLI directly; use Terraform/OpenTofu data sources.
 
 #### 1.4 — `paperclip-template/skills/localstack-cli/`
 
 **Prompt:**
-> Create `SKILL.md` (spec frontmatter, `kind: skill`, slug `localstack-cli`, env inputs `AWS_ENDPOINT_URL` defaulting to `http://localhost:4566`, `AWS_DEFAULT_REGION` defaulting to `us-east-1`, `AWS_ACCESS_KEY_ID` defaulting to `test`, `AWS_SECRET_ACCESS_KEY` defaulting to `test`, operations `ecr_ensure`, `logs_group_ensure`, `health_check`).
-> All scripts pass `--endpoint-url $AWS_ENDPOINT_URL` to every `aws` CLI call.
-> `scripts/ecr_ensure.sh` — creates ECR repo if missing via `aws ecr describe-repositories` + `aws ecr create-repository`. Outputs repo URI as JSON.
-> `scripts/logs_group_ensure.sh` — creates CloudWatch log group if missing via `aws logs describe-log-groups` + `aws logs create-log-group`. Accepts `--group-name`.
-> `scripts/health_check.sh` — GETs `$AWS_ENDPOINT_URL/_localstack/health`, asserts `ecr` and `logs` services are running, exits 0 or 1. Used by `make bootstrap` to gate on LocalStack readiness.
+> Create `SKILL.md` (spec frontmatter, slug `localstack-cli`, env inputs `AWS_ENDPOINT_URL` default `http://localhost:4566`, `AWS_DEFAULT_REGION` default `us-east-1`, `AWS_ACCESS_KEY_ID` default `test`, `AWS_SECRET_ACCESS_KEY` default `test`, operations `ecr_ensure`, `logs_group_ensure`, `health_check`).
+> All scripts pass `--endpoint-url "$AWS_ENDPOINT_URL"` to every `aws` CLI call.
+> `scripts/ecr_ensure.sh` — `aws ecr describe-repositories --repository-names "$REPO_NAME"` to check; `aws ecr create-repository --repository-name "$REPO_NAME"` if missing. Emits `{"repo_uri":"..."}` via `jq`.
+> `scripts/logs_group_ensure.sh` — `aws logs describe-log-groups --log-group-name-prefix "$GROUP_NAME"` to check; `aws logs create-log-group --log-group-name "$GROUP_NAME"` if missing. Emits `{"log_group":"..."}`.
+> `scripts/health_check.sh` — `curl -sf "${AWS_ENDPOINT_URL}/_localstack/health"`, pipes to `jq` to assert `.services.ecr == "running" and .services.logs == "running"`. Exits 0 or 1.
 > Cross-skill rule: read-mostly; only `ecr_ensure` and `logs_group_ensure` mutate.
 
 #### 1.5 — `paperclip-template/skills/docker-cli/`
 
 **Prompt:**
-> Create `SKILL.md` (spec frontmatter, slug `docker-cli`, operations `build_and_push`) plus `scripts/build_and_push.sh` taking `--context <dir> --image <name> --tag <tag>`. Authenticate via `aws ecr get-login-password`, build multi-stage image, push both `<tag>` and `latest`. Output full image URI as JSON to stdout.
+> Create `SKILL.md` (spec frontmatter, slug `docker-cli`, operations `build_and_push`) plus `scripts/build_and_push.sh` accepting `--context <dir>`, `--image <name>`, `--tag <tag>`. Steps: (1) `aws ecr get-login-password --region "$AWS_DEFAULT_REGION" --endpoint-url "$AWS_ENDPOINT_URL" | docker login --username AWS --password-stdin "$ECR_HOST"`; (2) `docker build -t "$IMAGE:$TAG" "$CONTEXT"`; (3) `docker push "$IMAGE:$TAG"` and `docker push "$IMAGE:latest"`. Emits `{"image_uri":"..."}` via `jq -n`.
 
 #### 1.6 — `paperclip-template/skills/otel-config/`
 
 **Prompt:**
-> Create `SKILL.md` (spec frontmatter, `kind: skill`, slug `otel-config`, operations `render_collector`) plus `scripts/render_collector.py` taking `--service-name`, optional `--loki-url` (default `http://localhost:3100` — note: Loki port, not Paperclip), optional `--prometheus-url` (default `http://localhost:9090`). Renders OpenTelemetry Collector YAML with exporters:
-> - `prometheusremotewrite` exporter always (writes metrics to Prometheus)
-> - `loki` exporter always (ships logs to Grafana Loki if `--loki-url` set)
-> - `awslogs` exporter pointed at LocalStack `AWS_ENDPOINT_URL` for log group archival (always present, uses env vars)
-> Output file goes to `demo-output/<service-name>/observability/otel-collector.yaml`.
+> Create `SKILL.md` (spec frontmatter, slug `otel-config`, operations `render_collector`) plus `scripts/render_collector.sh` accepting `--service-name`, optional `--loki-url` (default `http://localhost:3100`), optional `--prometheus-url` (default `http://localhost:9090`). Uses `envsubst` to render an OTel Collector YAML template (`skills/otel-config/templates/collector.yaml.tmpl`) substituting `$SERVICE_NAME`, `$LOKI_URL`, `$PROMETHEUS_URL`, `$AWS_ENDPOINT_URL`, `$LOG_GROUP_NAME`. The template includes `prometheusremotewrite`, `loki`, and `awslogs` exporters. Output goes to `demo-output/$SERVICE_NAME/observability/otel-collector.yaml`. Emits `{"output_path":"..."}` via `jq -n`.
+> Also create `skills/otel-config/templates/collector.yaml.tmpl` — the full OTel Collector YAML template with the three exporters and variable placeholders.
+> **Note:** `envsubst` is the only substitution tool needed — no Python required.
 
 #### 1.7 — `paperclip-template/skills/resilience4j-codemod/`
 
 **Prompt:**
-> Create `SKILL.md` (spec frontmatter, slug `resilience4j-codemod`, operations `inject_patterns`) plus `scripts/inject_patterns.py` taking `--service-dir <dir>` and `--patterns circuit-breaker,retry,bulkhead`. For Spring Boot Java 21: (a) add `io.github.resilience4j:resilience4j-spring-boot3` to pom.xml if missing, (b) add `resilience4j.*` config blocks to application.yml, (c) add `@CircuitBreaker(name="default")` to controllers. Use real Java/XML/YAML parsers, not regex. Idempotent.
+> Create `SKILL.md` (spec frontmatter, slug `resilience4j-codemod`, operations `inject_patterns`) plus `scripts/inject_patterns.sh` accepting `--service-dir <dir>` and `--patterns circuit-breaker,retry,bulkhead`. This script orchestrates three sub-steps, each a focused tool call:
+> (a) **pom.xml** — use `mvn versions:use-dep-version` or direct `xmlstarlet ed` to add `io.github.resilience4j:resilience4j-spring-boot3` under `<dependencies>` if not present. Use `xmlstarlet` (XML CLI), not Python.
+> (b) **application.yml** — use `yq eval` to merge resilience4j config blocks into `application.yml`. Idempotent: check key existence before writing.
+> (c) **controllers** — use `grep -rl '@RestController'` to find controller files; use `sed` to prepend `@CircuitBreaker(name="default")` import + annotation if not present.
+> Finish with `mvn -f "$SERVICE_DIR" compile -q` to verify. Emits `{"injected":["circuit-breaker","retry","bulkhead"],"compile":"ok"}`.
+> Cross-skill rule: never call `argocd`, `terraform`, `aws`, or `docker`.
 
 #### 1.8 — `paperclip-template/skills/archunit-runner/`
 
 **Prompt:**
-> Create `SKILL.md` (spec frontmatter, slug `archunit-runner`, operations `run_tests`) plus `scripts/run_archunit.sh` taking `--service-dir <dir>`. If no tests exist, write a default `ArchitectureTest.java` asserting: (a) controllers depend only on services, (b) no field injection, (c) all controllers have `@RestController`, (d) packages follow `com.gpb.<service>.{controller,service,repository}`. Run via Maven, output JSON `{"passed":true|false, "violations":[...]}`.
+> Create `SKILL.md` (spec frontmatter, slug `archunit-runner`, operations `run_tests`) plus `scripts/run_archunit.sh` accepting `--service-dir <dir>`. If `src/test/java` has no `*ArchitectureTest.java`, write a default one asserting: (a) controllers depend only on services, (b) no field injection (`@Autowired` on fields), (c) all controllers have `@RestController`, (d) packages follow `com.gpb.<service>.{controller,service,repository}`. Run via `mvn -f "$SERVICE_DIR" test -Dtest=ArchitectureTest -q`. Parse Maven output: capture FAILED/ERROR lines and emit `{"passed":true|false,"violations":[...]}` via `jq -n --argjson`.
 
 #### 1.9 — `paperclip-template/skills/github-cli/`
 
 **Prompt:**
-> Create `SKILL.md` (spec frontmatter, slug `github-cli`, env input `GH_TOKEN`, operations `repo_ensure`) plus `scripts/repo_ensure.sh` taking `--name <repo>` and `--owner <owner>`. Uses `gh repo view`; creates private repo via `gh repo create` if missing. Outputs clone URL as JSON. Idempotent.
+> Create `SKILL.md` (spec frontmatter, slug `github-cli`, env input `GH_TOKEN`, operations `repo_ensure`) plus `scripts/repo_ensure.sh` accepting `--name <repo>` and `--owner <owner>`. Uses `gh repo view "$OWNER/$NAME"` to check existence; `gh repo create "$OWNER/$NAME" --private --confirm` if missing. All `gh` commands authenticate via `GH_TOKEN` env var (no login step needed). Emits `{"clone_url":"...","ssh_url":"..."}` by parsing `gh repo view "$OWNER/$NAME" --json url,sshUrl | jq`.
 
-**Acceptance for Phase 1:** All 10 skills exist (`backstage-cli`, `argocd-cli`, `terraform-cli`, `localstack-cli`, `docker-cli`, `otel-config`, `resilience4j-codemod`, `archunit-runner`, `github-cli`, plus the `localstack-cli` added above), each with spec-compliant `SKILL.md` frontmatter. `bash -n` passes on every script. Each script's `--help` prints usage. YAML frontmatter parses cleanly under `yq eval` on every `SKILL.md`.
+**Acceptance for Phase 1:** All 9 skills exist, each with spec-compliant `SKILL.md` frontmatter. Every script is a `.sh` file — no `.py` files in `skills/`. `bash -n` passes on every script. `shellcheck` passes on every script. Each script prints usage when called with `--help`. YAML frontmatter parses cleanly under `yq eval` on every `SKILL.md`.
 
-**Also create** `requirements.txt` at repo root listing all Python dependencies used by skill scripts and adapters: `requests`, `ruamel.yaml`, `lxml`, `boto3`. This file is installed by `bootstrap` before running any Python scripts.
+**CLI prerequisites** (document in README, checked by `make bootstrap`): `aws`, `argocd`, `kubectl`, `tofu`, `docker`, `gh`, `mvn`, `jq`, `yq`, `xmlstarlet`, `envsubst`, `npx` (for `backstage-cli`). No `requirements.txt` needed — all skills are CLI-only.
 
 ---
 
@@ -377,7 +385,7 @@ Within Phase 2, all 8 agents are independent — parallelize.
 #### 2.2 — `paperclip-template/agents/app-scaffolder/AGENTS.md`
 
 **Prompt:**
-> Write the App Scaffolder AGENTS.md. Spec frontmatter: slug `app-scaffolder`, adapter `claude_local`, reports_to `ceo`, `heartbeat: event`, budget `$30`, skills: `[github-cli]`, forbidden_skills: `[harness-cli, terraform-cli, aws-cli]`. Mission: copy `microservice-template/` to `demo-output/<service-name>/`, render templated values, push to GitHub via github-cli skill. Definition of done: `mvn compile` succeeds on the rendered source; repo pushed; parent ticket comment includes clone URL.
+> Write the App Scaffolder AGENTS.md. Spec frontmatter: slug `app-scaffolder`, adapter `claude_local`, reports_to `ceo`, `heartbeat: event`, budget `$30`, skills: `[github-cli]`, forbidden_skills: `[argocd-cli, terraform-cli, localstack-cli]`. Mission: copy `microservice-template/` to `demo-output/<service-name>/`, render templated values, push to GitHub via github-cli skill. Definition of done: `mvn compile` succeeds on the rendered source; repo pushed; parent ticket comment includes clone URL.
 
 #### 2.3 — `paperclip-template/agents/eac-provisioner/AGENTS.md`
 
@@ -392,22 +400,22 @@ Within Phase 2, all 8 agents are independent — parallelize.
 #### 2.5 — `paperclip-template/agents/observability-wirer/AGENTS.md`
 
 **Prompt:**
-> Write the Observability Wirer AGENTS.md. Spec frontmatter: slug `observability-wirer`, reports_to `ceo`, budget `$30`, skills: `[otel-config, aws-cli]`, forbidden_skills: `[terraform-cli, harness-cli, resilience4j-codemod]`. Mission: generate `otel-collector.yaml` in `demo-output/<service-name>/observability/` using the otel-config skill with placeholder CloudWatch log group (EaC Provisioner replaces at its apply step). May run in parallel with App Scaffolder — no dependency on EaC outputs.
+> Write the Observability Wirer AGENTS.md. Spec frontmatter: slug `observability-wirer`, reports_to `ceo`, budget `$30`, skills: `[otel-config, localstack-cli]`, forbidden_skills: `[terraform-cli, argocd-cli, resilience4j-codemod]`. Mission: generate `otel-collector.yaml` in `demo-output/<service-name>/observability/` using the otel-config skill with Prometheus + Loki exporters and the LocalStack CloudWatch log group name from EaC Provisioner's output. May run in parallel with App Scaffolder — no dependency on EaC outputs for the initial render; log group name can be templated and replaced at apply time. May run in parallel with App Scaffolder — no dependency on EaC outputs.
 
 #### 2.6 — `paperclip-template/agents/resilience-injector/AGENTS.md`
 
 **Prompt:**
-> Write the Resilience Injector AGENTS.md. Spec frontmatter: slug `resilience-injector`, reports_to `ceo`, budget `$30`, skills: `[resilience4j-codemod]`, forbidden_skills: `[harness-cli, terraform-cli, aws-cli, docker-cli]`. Mission: after App Scaffolder posts "source tree ready" comment, run resilience4j-codemod with `circuit-breaker,retry,bulkhead`. Wait pattern: poll App Scaffolder's ticket for "complete" status, max 5 min. Definition of done: pom.xml has resilience4j dependency; application.yml has resilience4j block; at least one controller annotated; `mvn compile` still passes.
+> Write the Resilience Injector AGENTS.md. Spec frontmatter: slug `resilience-injector`, reports_to `ceo`, budget `$30`, skills: `[resilience4j-codemod]`, forbidden_skills: `[argocd-cli, terraform-cli, localstack-cli, docker-cli]`. Mission: after App Scaffolder posts "source tree ready" comment, run resilience4j-codemod with `circuit-breaker,retry,bulkhead`. Wait pattern: poll App Scaffolder's ticket for "complete" status, max 5 min. Definition of done: pom.xml has resilience4j dependency; application.yml has resilience4j block; at least one controller annotated; `mvn compile` still passes.
 
 #### 2.7 — `paperclip-template/agents/backstage-registrar/AGENTS.md`
 
 **Prompt:**
-> Write the Backstage Registrar AGENTS.md. Spec frontmatter: slug `backstage-registrar`, reports_to `ceo`, budget `$30`, skills: `[backstage-cli]`, forbidden_skills: everything else. Mission: render `catalog-info.yaml` from template (using repo URL from App Scaffolder's ticket comment), call `catalog_register.py`. Wait pattern: poll App Scaffolder for repo URL. Definition of done: `GET ${BACKSTAGE_URL}/api/catalog/entities` includes the new component.
+> Write the Backstage Registrar AGENTS.md. Spec frontmatter: slug `backstage-registrar`, reports_to `ceo`, budget `$30`, skills: `[backstage-cli]`, forbidden_skills: everything else. Mission: render `catalog-info.yaml` from template using `envsubst` (substituting repo URL from App Scaffolder's ticket comment), call `catalog_register.sh`. Wait pattern: poll App Scaffolder for repo URL. Definition of done: `GET ${BACKSTAGE_URL}/api/catalog/entities` includes the new component.
 
 #### 2.8 — `paperclip-template/agents/conformance-auditor/AGENTS.md`
 
 **Prompt:**
-> Write the Conformance Auditor AGENTS.md — the JOIN POINT. Spec frontmatter: `kind: agent`, slug `conformance-auditor`, reports_to `ceo`, budget `$40`, skills: `[archunit-runner, localstack-cli, backstage-cli, argocd-cli]` (all read-only modes), `heartbeat: event`, `depends_on: [app-scaffolder-ticket, eac-provisioner-ticket, argocd-deployer-ticket, observability-wirer-ticket, resilience-injector-ticket, backstage-registrar-ticket]`. Mission: use `adapters/ticket_join.py` to wait for all 6 siblings to close, then run 4 checks: (a) archunit-runner on service dir, (b) HTTP GET `http://localhost:8080/health` (retry 30×10s — routed through k3d ingress), (c) catalog entity exists in Backstage, (d) `argocd_cli.rollout_status` returns `ready: true`. Post single JSON verdict to CEO ticket with all 4 results. On failure, status = "complete-with-issues" not "failed" — failures are reportable, not fatal.
+> Write the Conformance Auditor AGENTS.md — the JOIN POINT. Spec frontmatter: `kind: agent`, slug `conformance-auditor`, reports_to `ceo`, budget `$40`, skills: `[archunit-runner, localstack-cli, backstage-cli, argocd-cli]` (all read-only modes), `heartbeat: event`, `depends_on: [app-scaffolder-ticket, eac-provisioner-ticket, argocd-deployer-ticket, observability-wirer-ticket, resilience-injector-ticket, backstage-registrar-ticket]`. Mission: use `adapters/ticket_join.sh` to wait for all 6 siblings to close, then run 4 checks: (a) archunit-runner on service dir, (b) HTTP GET `http://localhost:8080/health` (retry 30×10s — routed through k3d ingress), (c) catalog entity exists in Backstage, (d) `argocd_cli.rollout_status` returns `ready: true`. Post single JSON verdict to CEO ticket with all 4 results. On failure, status = "complete-with-issues" not "failed" — failures are reportable, not fatal.
 
 **Acceptance for Phase 2:** All 8 AGENTS.md files exist, each enumerates `skills` and `forbidden_skills` explicitly and *consistently* (what's in `skills` is not in `forbidden_skills`). Each has a definition-of-done checklist. `yq eval` parses all 8 frontmatters.
 
@@ -420,7 +428,7 @@ This phase creates the three spec-required top-level files that make `paperclip-
 #### 3.1 — `paperclip-template/COMPANY.md`
 
 **Prompt:**
-> Write `paperclip-template/COMPANY.md` with YAML frontmatter: `schema: agentcompanies/v1`, `name: GPB Platform Demo`, `slug: gpb-platform-demo`, `description: Parallel multi-agent service onboarding for GPB — Backstage trigger, Harness pipelines, AWS Fargate, governance via Paperclip`, `version: 0.1.0`, `authors: [{name: Madhu Kalaimalai, github: mkalaimalai}]`, `goals:` (two items: onboarding with baked-in conformance+observability+resilience; full audit trail). List all 8 agent slugs under `agents:` (`ceo`, `app-scaffolder`, `eac-provisioner`, `argocd-deployer`, `observability-wirer`, `resilience-injector`, `backstage-registrar`, `conformance-auditor`) and all 10 skill slugs under `skills:` (`backstage-cli`, `argocd-cli`, `terraform-cli`, `localstack-cli`, `docker-cli`, `otel-config`, `resilience4j-codemod`, `archunit-runner`, `github-cli`, plus `localstack-cli`). Add a `governance:` block with: `approval_gates: [{labels: [env:prod, op:apply], required_role: board}]` and `budgets: {global_circuit_breaker_pct: 150}`. Body: one paragraph explaining the parallel fan-out org chart plus an ASCII diagram.
+> Write `paperclip-template/COMPANY.md` with YAML frontmatter: `schema: agentcompanies/v1`, `name: GPB Platform Demo`, `slug: gpb-platform-demo`, `description: Parallel multi-agent service onboarding for GPB — Backstage trigger, Argo CD blue-green delivery, LocalStack AWS simulation, governance via Paperclip`, `version: 0.1.0`, `authors: [{name: Madhu Kalaimalai, github: mkalaimalai}]`, `goals:` (two items: onboarding with baked-in conformance+observability+resilience; full audit trail). List all 8 agent slugs under `agents:` (`ceo`, `app-scaffolder`, `eac-provisioner`, `argocd-deployer`, `observability-wirer`, `resilience-injector`, `backstage-registrar`, `conformance-auditor`) and all 9 skill slugs under `skills:` (`backstage-cli`, `argocd-cli`, `terraform-cli`, `localstack-cli`, `docker-cli`, `otel-config`, `resilience4j-codemod`, `archunit-runner`, `github-cli`). Add a `governance:` block with: `approval_gates: [{labels: [env:prod, op:apply], required_role: board}]` and `budgets: {global_circuit_breaker_pct: 150}`. Body: one paragraph explaining the parallel fan-out org chart plus an ASCII diagram.
 
 #### 3.2 — `paperclip-template/README.md`
 
@@ -457,22 +465,22 @@ pnpm paperclipai company import ./paperclip-template \
 
 > **Note:** Run the above from the directory where Paperclip CLI is installed (`~/github-repos/ai-tools/paperclip`), or invoke via `pnpm --prefix ~/github-repos/ai-tools/paperclip paperclipai company import ...`.
 
-#### 3.5 — `adapters/ceo_fanout.py`
+#### 3.5 — `adapters/ceo_fanout.sh`
 
 **Prompt:**
-> Write `adapters/ceo_fanout.py` — the script `make demo` calls. Accepts `--name <service-name>` and `--company-id <id>`. POSTs to Paperclip's API (`$PAPERCLIP_URL/api/companies/<company-id>/issues`) to create **one parent ticket only**, assigned to agent `ceo`, with title "Onboard service <name>". The CEO agent is responsible for fanning out the 6 child tickets and 1 auditor ticket when it wakes — `ceo_fanout.py` does NOT create those. Supports `--dry-run` that prints the parent ticket it would create without POSTing. Prints the Paperclip dashboard URL after creation.
+> Write `adapters/ceo_fanout.sh` — the script `make demo` calls. Accepts `--name <service-name>` and `--company-id <id>`. Uses `curl` to POST to `${PAPERCLIP_URL}/api/companies/<company-id>/issues` creating **one parent ticket only**, assigned to agent `ceo`, title "Onboard service <name>". Body constructed via `jq -n --arg name "$NAME"`. Supports `--dry-run` flag: prints the JSON body it would POST without sending. On success, prints the Paperclip dashboard URL via `jq -r .url`. Uses `set -euo pipefail`.
 
 #### 3.6 — `adapters/paperclip_to_claude_code.sh`
 
 **Prompt:**
-> Write `adapters/paperclip_to_claude_code.sh` — invoked by Paperclip's claude_local adapter on ticket dispatch. Receives ticket JSON on stdin, extracts agent slug and ticket body, runs the Claude Code session with the working directory pointing at the demo repo root. On completion, posts stdout back to Paperclip as a ticket comment, closes the ticket. Captures all output for audit.
+> Write `adapters/paperclip_to_claude_code.sh` — invoked by Paperclip's claude_local adapter on ticket dispatch. Reads ticket JSON from stdin; extracts `agent_slug` and `body` via `jq -r`. Runs `claude --print --dangerously-skip-permissions "<body>"` from the demo repo root, capturing stdout to a temp file. POSTs the output back to Paperclip as a ticket comment via `curl`. Closes the ticket via a PATCH request setting `status: complete`. Tees all output to `demo-output/audit/<ticket_id>.log` for audit. Uses `set -euo pipefail`.
 
-#### 3.7 — `adapters/ticket_join.py`
+#### 3.7 — `adapters/ticket_join.sh`
 
 **Prompt:**
-> Write `adapters/ticket_join.py` — used by Conformance Auditor. Polls Paperclip API for sibling ticket statuses every 15s, returns when all are closed (any terminal state), timeout 30 min. Returns dict `{ticket_id: final_status}`.
+> Write `adapters/ticket_join.sh` — used by Conformance Auditor. Accepts `--company-id <id>` and `--ticket-ids <id1,id2,...>`. Polls `${PAPERCLIP_URL}/api/companies/<id>/issues/<ticket-id>` via `curl` for each sibling every 15s. Uses `jq` to check `.status` against terminal states (`complete`, `complete-with-issues`, `cancelled`, `blocked`). Exits when all siblings reach a terminal state or after 30 min timeout. Emits `{"<ticket_id>":"<final_status>",...}` as final JSON output via `jq -n`. Uses `set -euo pipefail`.
 
-**Acceptance for Phase 3:** `pnpm --prefix ~/github-repos/ai-tools/paperclip paperclipai company import ./paperclip-template --dryRun` prints a valid import preview showing 8 agents + 9 skills + company metadata with no errors. `python adapters/ceo_fanout.py --name test --company-id test --dry-run` prints the parent ticket it would create.
+**Acceptance for Phase 3:** `pnpm --prefix ~/github-repos/ai-tools/paperclip paperclipai company import ./paperclip-template --dryRun` prints a valid import preview showing 8 agents + 9 skills + company metadata with no errors. `bash adapters/ceo_fanout.sh --name test --company-id test --dry-run` prints the JSON body without POSTing.
 
 ---
 
@@ -520,12 +528,21 @@ pnpm paperclipai company import ./paperclip-template \
 
 ---
 
-### Phase 5 — Backstage view-only plugin (~30 min)
+### Phase 5 — Backstage visibility plugins (~30 min)
+
+**Design intent:** Backstage is the unified visibility portal, not the execution layer. The Backstage Scaffolder is not used — AI agents replaced it. This phase adds the one custom plugin needed (`agent-activity`); all other visibility (ArgoCD status, Kubernetes health, GitHub info) comes from community plugins already available in the Backstage plugin marketplace and requires only configuration, not code.
+
+**Community plugins to configure (no code needed):**
+- `@backstage/plugin-argo-cd` — shows ArgoCD app health + sync status on the service entity page
+- `@backstage/plugin-kubernetes` — shows pod status and recent events
+- `@backstage/plugin-github-actions` — shows CI run history
+
+**Custom plugin needed (code required):**
 
 #### 5.1 — `backstage-plugin-agent-activity/`
 
 **Prompt:**
-> Create a minimal Backstage frontend plugin in `backstage-plugin-agent-activity/` that adds an "Agent Activity" tab to any service entity:
+> Create a minimal Backstage frontend plugin in `backstage-plugin-agent-activity/` that adds an "Agent Activity" tab to any service entity. This is the only custom UI needed — all other integrations (ArgoCD, Kubernetes, GitHub) use existing Backstage community plugins.
 > - `package.json` — name `@gpb/backstage-plugin-agent-activity`, version `0.1.0`, peer deps: `@backstage/core-plugin-api`, `@backstage/plugin-catalog-react`, React 18.
 > - `src/api/PaperclipApi.ts` — `PaperclipApiClient` class with method `getTickets(serviceName: string): Promise<Ticket[]>`. Fetches `${PAPERCLIP_URL}/api/companies/${companyId}/issues?service=${serviceName}`. Exports a `paperclipApiRef` ApiRef.
 > - `src/components/AgentActivityCard.tsx` — React component that calls `PaperclipApiClient.getTickets`, renders a table of `{agent, status, updatedAt}` rows. Shows a loading skeleton while fetching. Shows an empty state if no tickets. Exported as `AgentActivityPage` (full-page tab).
@@ -657,18 +674,18 @@ Then run all 4 validation checks. Post final verdict to parent.
 
 | # | Check | Command | Expected |
 |---|---|---|---|
-| 1 | Skills present | `find paperclip-template/skills -name SKILL.md \| wc -l` | 10 |
+| 1 | Skills present | `find paperclip-template/skills -name SKILL.md \| wc -l` | 9 |
 | 2 | Agents present | `find paperclip-template/agents -name AGENTS.md \| wc -l` | 8 |
 | 3 | Company metadata | `test -f paperclip-template/COMPANY.md && test -f paperclip-template/README.md && test -f paperclip-template/LICENSE` | exit 0 |
 | 4 | Frontmatter parses | `for f in paperclip-template/{COMPANY.md,agents/*/AGENTS.md,skills/*/SKILL.md}; do yq e --front-matter=extract . "$f" >/dev/null; done` | exit 0 |
 | 5 | Slug consistency | Each AGENTS.md frontmatter `slug:` matches its parent directory name; same for SKILL.md | all match |
 | 6 | Skill scripts executable | `find paperclip-template/skills -name '*.sh' -not -executable` | (empty) |
 | 7 | Shell scripts lint | `find paperclip-template -name '*.sh' -exec shellcheck {} +` | exit 0 |
-| 8 | Python scripts lint | `ruff check paperclip-template adapters` | exit 0 |
+| 8 | Shell scripts lint | `shellcheck adapters/*.sh` | exit 0 |
 | 9 | Microservice compiles | `mvn -f microservice-template compile` | BUILD SUCCESS |
 | 10 | OpenTofu valid | `tofu -chdir=eac-template validate` | Success |
 | 11 | Argo YAML parses | `yq eval . argo-template/rollout.yaml.tmpl argo-template/application.yaml.tmpl` | no errors |
-| 12 | **Template dry-run clean** | `pnpm --prefix ~/github-repos/ai-tools/paperclip paperclipai company import ./paperclip-template --dryRun` | 8 agents + 10 skills reported, zero errors |
+| 12 | **Template dry-run clean** | `pnpm --prefix ~/github-repos/ai-tools/paperclip paperclipai company import ./paperclip-template --dryRun` | 8 agents + 9 skills reported, zero errors |
 | 13 | Full local stack boots | `make bootstrap` — LocalStack + k3d + Argo CD + Paperclip all healthy | exit 0 |
 | 14 | **Template imports** | `pnpm --prefix ~/github-repos/ai-tools/paperclip paperclipai company import ./paperclip-template --target new --yes` | returns company ID |
 | 15 | LocalStack ECR reachable | `aws --endpoint-url http://localhost:4566 ecr describe-repositories` | exit 0 |
@@ -693,7 +710,7 @@ Honest disclosure in the top-level README:
 
 ---
 
-## 10. Stretch goals (only after section 8 is green)
+## 10. Stretch goals (only after all validation matrix checks are green)
 
 1. Replace `make demo` with a real Backstage scaffolder template that POSTs to the same `ceo_fanout.py` adapter.
 2. Wire the SCG — add a 10th skill `scg-query` for the Conformance Auditor.
@@ -705,13 +722,13 @@ Honest disclosure in the top-level README:
 
 ## 11. Final instruction to Claude Code
 
-Execute phases 0–7 in order. **Within Phase 1 and Phase 2, parallelize** — the 9 skills and 8 agents are independent units. Do not skip the acceptance criteria after each phase. **Specifically, do not start Phase 4 if check #12 in section 8 (`--dryRun` clean) fails** — that's the gate that proves the template is importable.
+Execute phases 0–7 in order. **Within Phase 1 and Phase 2, parallelize** — the 9 skills and 8 agents are independent units. Do not skip the acceptance criteria after each phase. **Specifically, do not start Phase 4 if checks #12, #15, and #16 in section 8 fail** — those gates prove the template is importable and the local stack (LocalStack + k3d + Argo CD) is healthy.
 
-When complete, the repo at `gpb-agent-platform-demo/` should be a single `git clone && make bootstrap && make demo NAME=hello-gpb` away from a fully local, zero-cloud-cost parallel-agent demo (LocalStack + k3d + Argo CD + Paperclip).
+When complete, the repo at `gpb-agent-platform-demo/` should be a single `git clone && make bootstrap && make demo NAME=hello-gpb` away from a fully local, zero-cloud-cost parallel-agent demo.
 
 ---
 
-## 12. Template versioning and distribution (new in v2)
+## 12. Template versioning and distribution
 
 The Paperclip template is a **first-class artifact** — version it, publish it, reuse it.
 
