@@ -1,0 +1,13 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: {{SERVICE_NAME}}
+  annotations:
+    github.com/project-slug: {{GITHUB_REPO_SLUG}}
+    argocd/app-name: {{SERVICE_NAME}}
+spec:
+  type: service
+  lifecycle: experimental
+  owner: platform
+  system: platform-demo
+  providesApis: []
