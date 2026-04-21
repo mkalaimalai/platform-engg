@@ -1,0 +1,35 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: "{{SERVICE_NAME}}"
+  namespace: "{{NAMESPACE}}"
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: "{{SERVICE_NAME}}"
+  template:
+    metadata:
+      labels:
+        app: "{{SERVICE_NAME}}"
+    spec:
+      containers:
+        - name: app
+          image: "{{IMAGE_URI}}"
+          ports:
+            - containerPort: 8080
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: 8080
+  strategy:
+    blueGreen:
+      activeService: "{{SERVICE_NAME}}-active"
+      previewService: "{{SERVICE_NAME}}-preview"
+      autoPromotionEnabled: false
+      prePromotionAnalysis:
+        templates:
+          - templateName: success-rate
+        args:
+          - name: service-name
+            value: "{{SERVICE_NAME}}"

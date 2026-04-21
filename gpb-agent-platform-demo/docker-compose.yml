@@ -1,0 +1,41 @@
+services:
+  localstack:
+    image: localstack/localstack:3
+    ports:
+      - "4566:4566"
+    environment:
+      SERVICES: ecr,ecs,elbv2,ec2,logs,iam
+      DEFAULT_REGION: us-east-1
+      DEBUG: "0"
+    volumes:
+      - localstack-data:/var/lib/localstack
+
+  registry:
+    image: registry:2
+    ports:
+      - "5001:5000"
+    volumes:
+      - registry-data:/var/lib/registry
+
+  prometheus:
+    image: prom/prometheus:v2.51.0
+    ports:
+      - "9090:9090"
+    volumes:
+      - ./observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+
+  grafana:
+    image: grafana/grafana:10.4.0
+    ports:
+      - "3030:3000"
+    environment:
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+
+  backstage:
+    image: backstage/backstage:latest
+    ports:
+      - "3000:7007"
+
+volumes:
+  localstack-data:
+  registry-data:

@@ -1,0 +1,37 @@
+receivers:
+  otlp:
+    protocols:
+      grpc:
+        endpoint: 0.0.0.0:4317
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  batch: {}
+  resource:
+    attributes:
+      - key: service.name
+        value: ${SERVICE_NAME}
+        action: upsert
+
+exporters:
+  prometheusremotewrite:
+    endpoint: ${PROMETHEUS_URL}/api/v1/write
+  loki:
+    endpoint: ${LOKI_URL}/loki/api/v1/push
+  awslogs:
+    region: us-east-1
+    log_group_name: ${LOG_GROUP_NAME}
+    log_stream_name: ${SERVICE_NAME}
+    endpoint: ${AWS_ENDPOINT_URL}
+
+service:
+  pipelines:
+    metrics:
+      receivers: [otlp]
+      processors: [batch, resource]
+      exporters: [prometheusremotewrite]
+    logs:
+      receivers: [otlp]
+      processors: [batch, resource]
+      exporters: [loki, awslogs]

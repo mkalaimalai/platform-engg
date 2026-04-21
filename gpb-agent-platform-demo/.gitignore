@@ -1,0 +1,12 @@
+demo-output/
+.env
+*.tfstate
+*.tfstate.*
+.terraform/
+.terraform.lock.hcl
+node_modules/
+target/
+.paperclip-company-id
+.paperclip-pid
+.argocd-password
+*.log
