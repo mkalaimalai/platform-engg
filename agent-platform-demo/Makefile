@@ -24,11 +24,11 @@ bootstrap:
 	  k3d cluster create $(K3D_CLUSTER) --port "8080:80@loadbalancer" --agents 1
 	@echo "==> Installing Argo CD"
 	kubectl create namespace $(ARGOCD_NS) --dry-run=client -o yaml | kubectl apply -f -
-	kubectl apply -n $(ARGOCD_NS) -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
+	kubectl apply --server-side --force-conflicts -n $(ARGOCD_NS) -f https://raw.githubusercontent.com/argoproj/argo-cd/stable/manifests/install.yaml
 	kubectl -n $(ARGOCD_NS) rollout status deploy/argocd-server --timeout=300s
 	@echo "==> Installing Argo Rollouts"
 	kubectl create namespace argo-rollouts --dry-run=client -o yaml | kubectl apply -f -
-	kubectl apply -n argo-rollouts -f https://github.com/argoproj/argo-rollouts/releases/latest/download/install.yaml
+	kubectl apply --server-side --force-conflicts -n argo-rollouts -f https://github.com/argoproj/argo-rollouts/releases/latest/download/install.yaml
 	@echo "==> Capturing Argo CD admin password"
 	kubectl -n $(ARGOCD_NS) get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d > .argocd-password
 	@echo "==> Starting local Paperclip (pnpm dev)"
@@ -44,7 +44,10 @@ bootstrap:
 	@echo "==> Importing template as a new company"
 	pnpm --prefix $(PAPERCLIP_DIR) paperclipai company import $(CURDIR)/paperclip-template --target new --yes \
 	  | tee /tmp/pc-import.log
-	@grep -Eo 'company[-_ ]?id[: ]+[A-Za-z0-9_-]+' /tmp/pc-import.log | tail -1 | awk '{print $$NF}' > .paperclip-company-id
+	@curl -sf $(PAPERCLIP_URL)/api/companies \
+	  | jq -r '[.[] | select(.name=="Platform Demo")] | last.id' \
+	  > .paperclip-company-id
+	@echo "==> Captured company id: $$(cat .paperclip-company-id)"
 	@echo "==> Ready. Run: make demo NAME=<service-name>"
 
 demo:
