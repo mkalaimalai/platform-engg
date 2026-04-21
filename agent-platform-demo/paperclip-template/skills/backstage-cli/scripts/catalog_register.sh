@@ -20,8 +20,13 @@ while [[ $# -gt 0 ]]; do
 done
 
 [[ -z "$TARGET" ]] && { echo "missing --target" >&2; usage 1; }
-: "${BACKSTAGE_URL:?BACKSTAGE_URL required}"
-: "${BACKSTAGE_TOKEN:?BACKSTAGE_TOKEN required}"
+
+if [[ -z "${BACKSTAGE_URL:-}" ]]; then
+  jq -n --arg ts "$(date -u +%FT%TZ)" --arg target "$TARGET" \
+    '{ts:$ts, skill:"backstage-cli", op:"register", target:$target, result:"skipped-no-backstage"}'
+  exit 0
+fi
+: "${BACKSTAGE_TOKEN:?BACKSTAGE_TOKEN required when BACKSTAGE_URL is set}"
 
 auth=(-H "Authorization: Bearer ${BACKSTAGE_TOKEN}")
 

@@ -31,10 +31,12 @@ services:
     environment:
       GF_AUTH_ANONYMOUS_ENABLED: "true"
 
-  backstage:
-    image: backstage/backstage:latest
-    ports:
-      - "3000:7007"
+  # Backstage is the visibility layer but has no official prebuilt public image.
+  # To enable it, scaffold a Backstage app with `npx @backstage/create-app@latest`,
+  # point its BACKEND_URL at http://host.docker.internal:3100 for Paperclip, and
+  # mount it on port 3000. The core agent loop (Paperclip + LocalStack + k3d +
+  # Argo CD) runs without Backstage — the Registrar agent degrades gracefully by
+  # skipping the /api/catalog/locations call when BACKSTAGE_URL is unset.
 
 volumes:
   localstack-data:
